@@ -490,3 +490,261 @@ td{ padding: 10px 8px; border-bottom: 1px solid var(--line-soft); color: var(--p
 @media (prefers-reduced-motion: reduce){
   .spinner{ animation: none; }
 }
+/* =========================================================
+   PIXEL-LEVEL EVIDENCE
+========================================================= */
+
+.evidence-section {
+  margin-top: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.evidence-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.evidence-header h2 {
+  margin: 4px 0 6px;
+  font-size: 22px;
+}
+
+.evidence-header p:not(.kicker) {
+  margin: 0;
+  max-width: 700px;
+  opacity: 0.7;
+}
+
+.evidence-badge,
+.difference-label {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+
+/* =========================================================
+   DIFFERENCE MAP
+========================================================= */
+
+.difference-card {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 18px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.difference-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  margin-bottom: 14px;
+}
+
+.difference-head h3 {
+  margin: 0 0 5px;
+  font-size: 17px;
+}
+
+.difference-head p {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.65;
+}
+
+.difference-image-wrap {
+  width: 100%;
+  min-height: 280px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #080808;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.difference-image-wrap img {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+}
+
+.difference-note {
+  margin-top: 11px;
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.difference-note strong {
+  opacity: 1;
+}
+
+
+/* =========================================================
+   EVIDENCE METRICS
+========================================================= */
+
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.evidence-metric {
+  min-height: 120px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.025);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.evidence-metric > span {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.58;
+}
+
+.evidence-metric > strong {
+  margin: 8px 0 4px;
+  font-size: 25px;
+  letter-spacing: -0.02em;
+}
+
+.evidence-metric > small {
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.52;
+}
+
+
+/* =========================================================
+   MODEL EFFECT
+========================================================= */
+
+.model-effect {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 20px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.model-effect-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+
+.model-effect-head h3 {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+
+.prediction-status {
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+}
+
+.prediction-status.changed {
+  border-color: rgba(255, 100, 100, 0.45);
+}
+
+.model-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.model-metric {
+  padding: 15px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.model-metric span {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.55;
+  margin-bottom: 9px;
+}
+
+.model-metric strong {
+  display: block;
+  font-size: 19px;
+  margin-bottom: 5px;
+}
+
+.model-metric small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.5;
+}
+
+.model-metric.highlight {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.model-metric.highlight strong {
+  font-size: 23px;
+}
+
+
+/* =========================================================
+   RESPONSIVE
+========================================================= */
+
+@media (max-width: 900px) {
+
+  .evidence-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .model-metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+}
+
+@media (max-width: 600px) {
+
+  .evidence-header,
+  .difference-head,
+  .model-effect-head {
+    flex-direction: column;
+  }
+
+  .evidence-grid,
+  .model-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .difference-image-wrap {
+    min-height: 220px;
+  }
+
+}

@@ -25,9 +25,11 @@ import io
 import time
 import traceback
 
+import numpy as np
 from PIL import Image
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.schemas import (
@@ -43,7 +45,7 @@ from app.engine_interface import (
 )
 
 from app.evaluation import evaluate_transferability
-
+from app.cloak_engine import load_image
 from app import storage
 
 # ============================================================
@@ -78,6 +80,7 @@ _VALID_MODEL_NAMES = {m["name"] for m in SUPPORTED_MODELS}
 _VALID_METHODS = {
     "fgsm",
     "pgd",
+    "adaptive",
 }
 
 _VALID_PROTECTION_MODES = {
@@ -86,6 +89,30 @@ _VALID_PROTECTION_MODES = {
 }
 
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
+_ALLOWED_FORMATS = {"PNG", "JPEG", "WEBP"}
+
+# Very large photos make the attack slow on CPU (it runs at full resolution).
+_MAX_PIXELS = 40_000_000
+
+
+def _open_upload(image_bytes: bytes) -> Image.Image:
+    """Decode and validate an upload by its actual content, not its MIME type."""
+    try:
+        probe = Image.open(io.BytesIO(image_bytes))
+        fmt = probe.format
+        probe.verify()
+    except Exception as e:
+        raise HTTPException(status_code=422, detail="invalid or corrupted image file") from e
+
+    if fmt not in _ALLOWED_FORMATS:
+        raise HTTPException(status_code=415, detail="image must be png, jpg, or webp")
+
+    image = Image.open(io.BytesIO(image_bytes))
+    if image.width * image.height > _MAX_PIXELS:
+        raise HTTPException(status_code=413, detail="image resolution too large (max 40 megapixels)")
+
+    return load_image(image)
 
 
 # ============================================================
@@ -166,16 +193,6 @@ async def cloak(
             ),
         )
 
-    if image.content_type not in (
-        "image/png",
-        "image/jpeg",
-        "image/jpg",
-        "image/webp",
-    ):
-        raise HTTPException(
-            status_code=415,
-            detail="image must be png, jpg, or webp",
-        )
 
     # --------------------------------------------------------
     # Read image
@@ -189,6 +206,8 @@ async def cloak(
             detail="image too large (max 10MB)",
         )
 
+    original_pil = _open_upload(image_bytes)
+
     # --------------------------------------------------------
     # Call cloaking engine
     # --------------------------------------------------------
@@ -196,8 +215,10 @@ async def cloak(
     start = time.perf_counter()
 
     try:
-
-        result = apply_cloak(
+        # The attack is CPU-heavy: run it in a worker thread so the server
+        # (e.g. /health) stays responsive while an image is processed.
+        result = await run_in_threadpool(
+            apply_cloak,
             image_bytes=image_bytes,
             strength=strength,
             model_name=model_name,
@@ -206,13 +227,16 @@ async def cloak(
         )
 
     except NotImplementedError as e:
-
         raise HTTPException(
             status_code=501,
             detail=str(e),
         )
 
+    except HTTPException:
+        raise
+
     except Exception as e:
+        traceback.print_exc()
 
         raise HTTPException(
             status_code=500,
@@ -220,6 +244,94 @@ async def cloak(
         ) from e
 
     elapsed_ms = (time.perf_counter() - start) * 1000
+
+    # --------------------------------------------------------
+    # Pixel-level difference analysis
+    # --------------------------------------------------------
+
+    try:
+        cloaked_pil = Image.open(io.BytesIO(result["cloaked_image_bytes"])).convert(
+            "RGB"
+        )
+
+        # Make sure both images have the same dimensions
+        if cloaked_pil.size != original_pil.size:
+            cloaked_pil = cloaked_pil.resize(original_pil.size)
+
+        original_array = np.asarray(
+            original_pil,
+            dtype=np.int16,
+        )
+
+        cloaked_array = np.asarray(
+            cloaked_pil,
+            dtype=np.int16,
+        )
+
+        # Absolute difference for every RGB channel
+        pixel_diff = np.abs(original_array - cloaked_array)
+
+        # Maximum difference across RGB channels
+        # for each pixel
+        pixel_diff_gray = pixel_diff.max(axis=2)
+
+        # Percentage of pixels where at least one
+        # RGB channel changed
+        changed_pixels = np.any(
+            pixel_diff > 0,
+            axis=2,
+        )
+
+        changed_pixels_percent = float(changed_pixels.mean() * 100)
+
+        # Average and maximum raw pixel difference
+        # Range: 0-255
+        mean_pixel_difference = float(pixel_diff.mean())
+
+        max_pixel_difference = float(pixel_diff.max())
+
+        # L-infinity perturbation normalized to 0-1
+        linf_perturbation = float(pixel_diff.max() / 255.0)
+
+        # L2 perturbation
+        normalized_diff = pixel_diff.astype(np.float32) / 255.0
+
+        l2_perturbation = float(np.linalg.norm(normalized_diff))
+
+        # ----------------------------------------------------
+        # Create amplified difference map
+        # ----------------------------------------------------
+
+        # The actual cloaked image is NOT modified here.
+        # We only amplify the difference for visualization.
+
+        amplified_difference = np.clip(
+            pixel_diff_gray.astype(np.float32) * 10,
+            0,
+            255,
+        ).astype(np.uint8)
+
+        difference_image = Image.fromarray(
+            amplified_difference,
+            mode="L",
+        )
+
+        difference_buffer = io.BytesIO()
+
+        difference_image.save(
+            difference_buffer,
+            format="PNG",
+        )
+
+        amplified_difference_base64 = base64.b64encode(
+            difference_buffer.getvalue()
+        ).decode("ascii")
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail="failed to calculate pixel-level image differences",
+        ) from e
 
     # --------------------------------------------------------
     # Optional Supabase storage
@@ -250,6 +362,34 @@ async def cloak(
         "processing_time_ms": round(
             elapsed_ms,
             2,
+        ),
+        # ----------------------------------------------------
+        # Pixel-level evidence
+        # ----------------------------------------------------
+        "changed_pixels_percent": (changed_pixels_percent),
+        "mean_pixel_difference": (mean_pixel_difference),
+        "max_pixel_difference": (max_pixel_difference),
+        "linf_perturbation": (linf_perturbation),
+        "l2_perturbation": (l2_perturbation),
+        "amplified_difference_base64": (amplified_difference_base64),
+        # ----------------------------------------------------
+        # Adaptive Targeted Attack
+        # ----------------------------------------------------
+        "adaptive_success": result.get(
+            "adaptive_success",
+            False,
+        ),
+        "adaptive_attempts": result.get(
+            "adaptive_attempts",
+            0,
+        ),
+        "adaptive_target": result.get(
+            "adaptive_target",
+            None,
+        ),
+        "adaptive_iterations": result.get(
+            "adaptive_iterations",
+            0,
         ),
     }
 
@@ -335,16 +475,6 @@ async def transferability(
     # Validate image type
     # --------------------------------------------------------
 
-    if image.content_type not in (
-        "image/png",
-        "image/jpeg",
-        "image/jpg",
-        "image/webp",
-    ):
-        raise HTTPException(
-            status_code=415,
-            detail="image must be png, jpg, or webp",
-        )
 
     # --------------------------------------------------------
     # Read image
@@ -362,16 +492,7 @@ async def transferability(
     # Convert bytes -> PIL image
     # --------------------------------------------------------
 
-    try:
-
-        pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-
-    except Exception as e:
-
-        raise HTTPException(
-            status_code=422,
-            detail="invalid image file",
-        ) from e
+    pil_image = _open_upload(image_bytes)
 
     # --------------------------------------------------------
     # Run transferability evaluation
@@ -380,8 +501,8 @@ async def transferability(
     start = time.perf_counter()
 
     try:
-
-        result = evaluate_transferability(
+        result = await run_in_threadpool(
+            evaluate_transferability,
             image=pil_image,
             source_model=source_model,
             target_model=target_model,
@@ -391,7 +512,6 @@ async def transferability(
         )
 
     except ValueError as e:
-
         raise HTTPException(
             status_code=422,
             detail=str(e),
@@ -404,7 +524,7 @@ async def transferability(
 
         raise HTTPException(
             status_code=500,
-            detail=(f"transferability evaluation failed: {str(e)}"),
+            detail=("transferability evaluation failed: " f"{str(e)}"),
         ) from e
 
     elapsed_ms = (time.perf_counter() - start) * 1000

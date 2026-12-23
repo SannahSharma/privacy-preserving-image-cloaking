@@ -12,7 +12,7 @@ MODELS = ["resnet50", "mobilenetv3", "vit"]
 METHODS = ["fgsm", "pgd"]
 MODES = ["standard", "strong"]
 STRENGTH = 1.0
-MAX_IMAGES = 120
+MAX_IMAGES = 5
 IMAGE_DIR = PROJECT_ROOT / "datasets" / "test_images"
 OUTPUT_FILE = PROJECT_ROOT / "results" / "protection_comparison.csv"
 

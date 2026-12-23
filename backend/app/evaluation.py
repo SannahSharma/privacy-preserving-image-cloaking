@@ -14,6 +14,7 @@ from app.cloak_engine import (
     cloak_image,
     _get_model,
     _PREPROCESS,
+    load_image,
 )
 
 # ============================================================
@@ -79,6 +80,8 @@ def evaluate_transferability(
 
     if source_model == target_model:
         raise ValueError("Source model and target model must be different.")
+
+    image = load_image(image)
 
     # --------------------------------------------------------
     # Generate adversarial image using SOURCE model
